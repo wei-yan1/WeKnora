@@ -89,19 +89,22 @@ func TestListDailyBucketsNormalizesDialectDateRendering(t *testing.T) {
 	ctx := context.Background()
 	scope := interfaces.MemoryScope{TenantID: 7, SubjectID: "web_user:alice"}
 	cutoff := time.Now().AddDate(0, 0, -30)
+	// 固定日历日会随测试运行时间过期，改用相对今天的三天前。
+	day := time.Now().AddDate(0, 0, -3).Format("2006-01-02")
+	pgStyle := day + "T00:00:00Z"
 
 	// SQLite 允许往文本列里写任意字符串，正好用来复现 PG 的渲染形状。
 	if err := db.Create(&types.MemorySpreadView{
 		ID: "spread-pg-style", TenantID: 7, SubjectID: "web_user:alice",
 		KnowledgeBaseID: "kb-1", Slug: "entity/a",
-		EventDate: "2026-09-10T00:00:00Z", SpreadSeconds: 300,
+		EventDate: pgStyle, SpreadSeconds: 300,
 	}).Error; err != nil {
 		t.Fatalf("seed spread: %v", err)
 	}
 	if err := db.Create(&types.MemoryMasteryDaily{
 		ID: "daily-pg-style", TenantID: 7, SubjectID: "web_user:alice",
 		KnowledgeBaseID: "kb-1", Slug: "entity/a", EventType: types.MasteryEventView,
-		EventDate: "2026-09-10T00:00:00Z", EventCount: 1, DurationSum: 300,
+		EventDate: pgStyle, EventCount: 1, DurationSum: 300,
 	}).Error; err != nil {
 		t.Fatalf("seed view bucket: %v", err)
 	}
@@ -110,15 +113,15 @@ func TestListDailyBucketsNormalizesDialectDateRendering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("list daily spread: %v", err)
 	}
-	if len(recentSpread) != 1 || recentSpread[0].EventDate != "2026-09-10" {
-		t.Fatalf("预热桶日期应归一为 2026-09-10，got %+v", recentSpread)
+	if len(recentSpread) != 1 || recentSpread[0].EventDate != day {
+		t.Fatalf("预热桶日期应归一为当天，got %+v", recentSpread)
 	}
 	recentViews, _, err := repo.ListDailyViews(ctx, scope, "kb-1", cutoff)
 	if err != nil {
 		t.Fatalf("list daily views: %v", err)
 	}
-	if len(recentViews) != 1 || recentViews[0].EventDate != "2026-09-10" {
-		t.Fatalf("浏览桶日期应归一为 2026-09-10，got %+v", recentViews)
+	if len(recentViews) != 1 || recentViews[0].EventDate != day {
+		t.Fatalf("浏览桶日期应归一为当天，got %+v", recentViews)
 	}
 	// 归一后的形状必须能被调用方的解析接受，否则整桶仍会被丢掉。
 	if _, perr := time.ParseInLocation("2006-01-02", recentSpread[0].EventDate, time.Local); perr != nil {
